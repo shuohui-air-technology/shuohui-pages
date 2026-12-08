@@ -749,11 +749,11 @@ class BuildCheckTests(unittest.TestCase):
         repository_root = Path(__file__).resolve().parents[1]
         script_path = repository_root / "scripts" / "check_build.py"
         invalid_registries = [
-            [{"name": "Escape", "slug": "../escape"}],
-            [{"name": "Admin", "slug": "admin"}],
+            [{"name": "Escape", "slug": "../escape", "weight": 0, "math": False}],
+            [{"name": "Admin", "slug": "admin", "weight": 0, "math": False}],
             [
-                {"name": "First", "slug": "shared"},
-                {"name": "Second", "slug": "shared"},
+                {"name": "First", "slug": "shared", "weight": 0, "math": False},
+                {"name": "Second", "slug": "shared", "weight": 1, "math": False},
             ],
         ]
 

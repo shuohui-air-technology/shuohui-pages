@@ -6,9 +6,11 @@ import json
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 try:
-    from .editor_baseline import split_source, metadata_of, body_hash, math_policy
+    from .editor_baseline import split_source, metadata_of, body_hash
+    from .content_tools import math_enabled
 except ImportError:
-    from editor_baseline import split_source, metadata_of, body_hash, math_policy
+    from editor_baseline import split_source, metadata_of, body_hash
+    from content_tools import math_enabled
 
 class _BodyParser(HTMLParser):
     def __init__(self):
@@ -61,7 +63,7 @@ def check_editor_build(public: Path, baseline: Path, inventory: Path, source_roo
         source = source_root / key if source_root else Path(row['path'])
         head, body = split_source(source.read_bytes().decode())
         if body_hash(body) != record['bodyHash']: continue
-        if 'mathPolicy' in record and math_policy(source_root or source.parent, source, metadata_of(head)) != record['mathPolicy']: continue
+        if 'mathPolicy' in record and math_enabled(source, metadata_of(head)) is not record['mathPolicy']['math']: continue
         canonical = unquote(urlsplit(row['permalink']).path)
         path = public / canonical.lstrip('/') / 'index.html' if canonical.endswith('/') else public / canonical.lstrip('/')
         if not path.is_file() or post_content_hash(path.read_text()) != record['htmlHash']:

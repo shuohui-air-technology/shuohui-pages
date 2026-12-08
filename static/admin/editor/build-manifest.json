@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "gzipBytes": 198621,
+  "gzipBytes": 197266,
   "files": {
-    "editor.js": "8bde33c93444d6f2d85a6b6cbee56233b30697ba235647d2eaa3b9455f37bcf8",
-    "bootstrap.js": "bf3c84aed3d4186885bc463bf8a716476c1eb4c11e371aa8820d926199bda4c3",
-    "editor.css": "45b4c6e6e356e58b90c8abf208d576b6f6936f7f49e3df450b69f535d63bacf7",
+    "editor.js": "84e9970dfb18a1a17db805aba2d10b85641f2060fc6c55cf0b7bad5e95ac4ba4",
+    "bootstrap.js": "ba201402f0573626d78736915d8bc2187ff38787ec097bf0280c57d4ac956953",
+    "editor.css": "f7778d1b69a56f959ec0cc402563acc33e28c80671455cfbc5361747a1b7b606",
     "LICENSES.txt": "ce547ea1afedcb6454f8cad8024483b1a42f00f00e33ed6ce105bdb13f658731",
     "compatibility-preview.json": "e7fb31abe2d96f08288f85661e3197868d0f01f7292a4185efcd0e4cff24bd8a"
   },
@@ -21,13 +21,13 @@
     "@codemirror/autocomplete": "6.20.3",
     "@lezer/markdown": "1.8.0",
     "@codemirror/lang-markdown": "6.5.2",
+    "dompurify": "3.4.16",
     "mdurl": "2.1.0",
     "uc.micro": "3.0.0",
     "entities": "8.1.0",
     "linkify-it": "6.1.0",
     "punycode.js": "2.3.1",
     "markdown-it": "15.0.2",
-    "dompurify": "3.4.16",
     "yaml": "2.9.1"
   }
 }

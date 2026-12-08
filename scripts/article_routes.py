@@ -21,6 +21,12 @@ def git(root: Path, *args) -> str:
     return subprocess.check_output(['git', *args], cwd=root, text=True, stderr=subprocess.DEVNULL).strip()
 
 
+def committed_markdown_paths(root: Path, revision: str) -> list[str]:
+    # NUL-delimited paths are literal, independent of Git's display settings.
+    paths = git(root, 'ls-tree', '-r', '-z', '--name-only', revision, '--', 'content')
+    return [path for path in paths.split('\0') if path.endswith('.md')]
+
+
 def route_key(path: str) -> str:
     parsed = urlsplit(path)
     if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment:
@@ -88,11 +94,11 @@ def collect_routes(root: Path, baseline_revision: str) -> list[dict]:
         subprocess.run(['git', 'merge-base', '--is-ancestor', baseline_revision, 'HEAD'], cwd=root, check=True, stderr=subprocess.DEVNULL)
     except subprocess.CalledProcessError as exc:
         raise ValueError('baseline history is missing or not an ancestor') from exc
-    baseline_paths = set(git(root, 'ls-tree', '-r', '--name-only', baseline_revision, '--', 'content').splitlines())
-    current_paths = {p.relative_to(root).as_posix() for p in (root / 'content').rglob('*.md')}
-    missing = {p for p in baseline_paths if p.endswith('.md') and p not in current_paths}
+    # HEAD records intentional removals. A file missing only in the working
+    # tree is an incomplete checkout or an uncommitted removal.
+    missing = [path for path in committed_markdown_paths(root, 'HEAD') if not (root / path).is_file()]
     if missing:
-        raise ValueError('missing article identity; explicit rename mapping required: ' + ', '.join(sorted(missing)))
+        raise ValueError('missing article identity; source still tracked in HEAD: ' + ', '.join(missing))
     renamed = git(root, 'log', '--format=', '--name-status', '--diff-filter=R', '--find-renames', f'{baseline_revision}..HEAD', '--', 'content')
     if renamed:
         raise ValueError('explicit rename identity mapping required: ' + renamed)
@@ -103,9 +109,7 @@ def collect_routes(root: Path, baseline_revision: str) -> list[dict]:
         for index, revision in enumerate(commits):
             content = scratch / str(index) / 'content'
             content.mkdir(parents=True)
-            for name in git(root, 'ls-tree', '-r', '--name-only', revision, '--', 'content').splitlines():
-                if not name.endswith('.md'):
-                    continue
+            for name in committed_markdown_paths(root, revision):
                 target = scratch / str(index) / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(subprocess.check_output(['git', 'show', f'{revision}:{name}'], cwd=root))

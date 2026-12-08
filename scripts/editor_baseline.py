@@ -9,14 +9,15 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 import yaml
 try:
-    from .content_tools import normalize_date_text, normalize_markdown_structure, normalize_files
+    from .content_tools import math_enabled, normalize_date_text, normalize_markdown_structure, normalize_files
     from .sync_sections import sync_sections
 except ImportError:
-    from content_tools import normalize_date_text, normalize_markdown_structure, normalize_files
+    from content_tools import math_enabled, normalize_date_text, normalize_markdown_structure, normalize_files
     from sync_sections import sync_sections
 
 
@@ -58,14 +59,6 @@ def body_hash(body: str) -> str:
     return hashlib.sha256(body.encode()).hexdigest()
 
 
-def math_policy(root: Path, path: Path, metadata: dict) -> dict:
-    section_index = path.parent / '_index.md'
-    default = False
-    if section_index.is_file() and section_index != path:
-        default = metadata_of(split_source(section_index.read_bytes().decode())[0]).get('math', False)
-    return {'math': metadata.get('math', default) is True, 'legacyMathDirectory': path.parent.name == 'math'}
-
-
 def capture_baseline(root: Path, revision: str, output: Path) -> dict:
     revision = subprocess.check_output(['git', 'rev-parse', '--verify', f'{revision}^{{commit}}'], cwd=root, text=True).strip()
     entries = {}
@@ -85,25 +78,26 @@ def capture_baseline(root: Path, revision: str, output: Path) -> dict:
         if metadata.get('draft') is True:
             continue
         old_source = normalize_date_text(source.replace('\r\n', '\n').replace('\r', '\n'))
-        if path.parent.name != 'math':
+        uses_math = math_enabled(path, metadata)
+        if not uses_math:
             old_source = normalize_markdown_structure(old_source)
         rendered = split_source(old_source)[1]
         if rendered != body:
-            entries[relative] = {'id': stable_id(relative), 'bodyHash': body_hash(body), 'mathPolicy': math_policy(root, path, metadata), 'renderedMarkdown': rendered}
+            entries[relative] = {'id': stable_id(relative), 'bodyHash': body_hash(body), 'mathPolicy': {'math': uses_math}, 'renderedMarkdown': rendered}
     result = {'version': 1, 'revision': revision, 'entries': entries}
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
     return result
 
 
-def compatible_body(path: str, body: str, math_policy: dict, baseline: dict) -> str:
+def compatible_body(path: str, body: str, uses_math: bool, baseline: dict) -> str:
     entry = baseline.get('entries', {}).get(path)
-    if entry and entry['bodyHash'] == body_hash(body) and entry['mathPolicy'] == math_policy:
+    if entry and entry['bodyHash'] == body_hash(body) and entry['mathPolicy']['math'] is uses_math:
         return entry['renderedMarkdown']
     return body
 
 
-def render_baseline(root: Path, destination: Path) -> None:
+def render_baseline(root: Path, destination: Path, *, historical_normalizer: Path | None = None) -> None:
     if destination.exists():
         raise ValueError('baseline output already exists; choose a fresh directory')
     with tempfile.TemporaryDirectory(prefix='shuohui-baseline-') as tmp:
@@ -113,7 +107,10 @@ def render_baseline(root: Path, destination: Path) -> None:
                 shutil.copytree(root / name, scratch / name, ignore=shutil.ignore_patterns('.git'))
         shutil.copy2(root / 'hugo.toml', scratch / 'hugo.toml')
         sync_sections(scratch)
-        normalize_files(scratch / 'content')
+        if historical_normalizer is None:
+            normalize_files(scratch / 'content')
+        else:
+            subprocess.run([sys.executable, str(historical_normalizer), 'normalize', str(scratch / 'content')], check=True)
         subprocess.run(['hugo', '--source', str(scratch), '--destination', str(destination), '--buildFuture', '--minify', '--gc'], check=True)
         inventory = subprocess.check_output(['hugo', 'list', 'all', '--source', str(scratch)], text=True)
         (destination.parent / f'{destination.name}-inventory.csv').write_text(inventory)

@@ -68,9 +68,9 @@ jobs:
 
       - name: Check generated outputs
         run: |
-          # The builder has already checked HTML, redirects, drafts, all assets
-          # and the inventory against the same prepared content directory.
-          git diff --exit-code -- content
+          # Registry sync owns the first-level section indexes.
+          python3 scripts/sync_sections.py --check
+          git diff --exit-code HEAD -- content ':(exclude,glob)content/*/_index.md'
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5

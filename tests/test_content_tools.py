@@ -17,6 +17,24 @@ from scripts.content_tools import (
 
 
 class ContentToolsTests(unittest.TestCase):
+    def test_formula_validation_uses_article_setting_in_any_section(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            body = "\n1.Agent\n这是一段足够长的文字，用于触发普通 Markdown 段落边界检查，应该采用单独的一段。\n"
+            common = "---\ntitle: Fixture\ndate: 2026-01-01T00:00:00\ndraft: false\ncomments: false\n"
+            formula = root / "new-notes" / "formula.md"
+            prose = root / "math" / "prose.md"
+            for path, value in [(formula, "true"), (prose, "false")]:
+                path.parent.mkdir()
+                path.write_text(common + f"math: {value}\n---\n" + body, encoding="utf-8")
+            errors = validate_files(root)
+            self.assertTrue(any(str(prose) in error for error in errors), errors)
+            self.assertFalse(any(str(formula) in error for error in errors), errors)
+            original_formula = formula.read_bytes()
+            self.assertEqual(normalize_files(root), 1)
+            self.assertEqual(formula.read_bytes(), original_formula)
+            self.assertIn("## 1. Agent", prose.read_text())
+
     def test_validate_files_rejects_explicit_slug_over_filename_fallback(self):
         with tempfile.TemporaryDirectory() as directory:
             content = Path(directory) / 'content'

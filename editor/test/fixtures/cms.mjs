@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parse, stringify } from 'yaml';
 import { expect } from '@playwright/test';
+import { baseURL } from '../../playwright.config.mjs';
 
 export async function openCMS(page, files, { missingEditor = false, compatibility, mathjax = false, onMathJaxDownload = () => {} } = {}) {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -14,7 +15,7 @@ export async function openCMS(page, files, { missingEditor = false, compatibilit
       return route.fulfill({ body: readFileSync(new URL('../../node_modules/mathjax/es5/' + path, import.meta.url)), headers: { 'access-control-allow-origin': '*' }, contentType: path.endsWith('.js') ? 'application/javascript' : 'font/woff' });
     }
     if (url.pathname === '/test-empty') return route.fulfill({ body: '<!doctype html><html><body></body></html>', contentType: 'text/html' });
-    if (url.origin === 'http://127.0.0.1:8765') {
+    if (url.origin === baseURL) {
       if (compatibility && url.pathname === '/admin/editor/compatibility-preview.json') return route.fulfill({ json: compatibility });
       if (url.pathname === '/admin/config.yml') return route.fulfill({ body: stringify(config), contentType: 'text/yaml' });
       if (missingEditor && url.pathname === '/admin/editor/editor.js') return route.abort();

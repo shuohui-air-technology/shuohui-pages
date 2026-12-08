@@ -12,14 +12,18 @@ from urllib.parse import unquote, urlsplit
 try:
     from .article_routes import collect_routes, validate_routes, reserved_paths, public_route_manifest, inventory, git
     from .prepare_content import prepare_content
-    from .editor_baseline import render_baseline, split_source, metadata_of, body_hash, math_policy
+    from .editor_baseline import render_baseline, split_source, metadata_of, body_hash
+    from .content_tools import math_enabled
+    from .sync_sections import load_sections, validate_sections
     from .check_editor_build import check_editor_build, post_content_hash
     from .check_build import check_build
     from .check_content_outputs import check_content_outputs
 except ImportError:
     from article_routes import collect_routes, validate_routes, reserved_paths, public_route_manifest, inventory, git
     from prepare_content import prepare_content
-    from editor_baseline import render_baseline, split_source, metadata_of, body_hash, math_policy
+    from editor_baseline import render_baseline, split_source, metadata_of, body_hash
+    from content_tools import math_enabled
+    from sync_sections import load_sections, validate_sections
     from check_editor_build import check_editor_build, post_content_hash
     from check_build import check_build
     from check_content_outputs import check_content_outputs
@@ -30,6 +34,8 @@ def build_site(root: Path, public: Path) -> dict:
         raise ValueError('output overlaps protected source')
     if public.exists() and any(public.iterdir()): raise ValueError('output must be a fresh empty directory')
     source_before = {p: p.read_bytes() for p in (root / 'content').rglob('*.md')}
+    sections = load_sections(root / 'data/sections.json')
+    validate_sections(sections, root / 'content')
     baseline = json.loads((root / 'data/editor/legacy-markdown.json').read_text())
     routes = collect_routes(root, baseline['revision'])
     route_errors = validate_routes(routes, reserved_paths(root))
@@ -46,20 +52,20 @@ def build_site(root: Path, public: Path) -> dict:
         archive = subprocess.check_output(['git','archive',baseline['revision']], cwd=root)
         with tarfile.open(fileobj=io.BytesIO(archive)) as stream: stream.extractall(original, filter='data')
         shutil.copytree(root / 'themes', original / 'themes', dirs_exist_ok=True, ignore=shutil.ignore_patterns('.git'))
-        old_public = tmp / 'old-public'; render_baseline(original, old_public)
+        old_public = tmp / 'old-public'
+        render_baseline(original, old_public, historical_normalizer=original / 'scripts/content_tools.py')
         old_entries = {}
         for row in inventory(original, original / 'content'):
             if row['kind'] != 'page' or row['draft'].lower() == 'true': continue
             path = original / row['sourcePath']; head, body = split_source(path.read_bytes().decode())
             canonical = row['canonical']; output = old_public / canonical.lstrip('/')
             if canonical.endswith('/'): output /= 'index.html'
-            old_entries[row['sourcePath']] = {'bodyHash': body_hash(body), 'canonical': canonical, 'htmlHash': post_content_hash(output.read_text()), 'mathPolicy': math_policy(original, path, metadata_of(head))}
+            old_entries[row['sourcePath']] = {'bodyHash': body_hash(body), 'canonical': canonical, 'htmlHash': post_content_hash(output.read_text()), 'mathPolicy': {'math': math_enabled(path, metadata_of(head))}}
         (old_public / 'baseline-entries.json').write_text(json.dumps({'entries': old_entries}))
         subprocess.run(['hugo','--source',str(site),'--destination',str(public),'--minify','--gc','--buildFuture'], check=True)
         rows = inventory(site, site / 'content'); list_path = tmp / 'inventory.csv'
         with list_path.open('w', newline='') as stream:
             fields = sorted({key for row in rows for key in row}); writer = csv.DictWriter(stream, fieldnames=fields); writer.writeheader(); writer.writerows(rows)
-        sections = json.loads((root / 'data/sections.json').read_text())['sections']
         errors = check_build(public, ['admin/index.html','admin/config.yml','sitemap.xml'], [], sections=sections, content_dir=site / 'content', hugo_list=list_path)
         errors += check_content_outputs(public, list_path, routes)
         errors += check_editor_build(public, old_public, list_path, root)

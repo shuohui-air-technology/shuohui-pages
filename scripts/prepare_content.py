@@ -8,11 +8,11 @@ import shutil
 
 import yaml
 try:
-    from .editor_baseline import compatible_body, math_policy, metadata_of, split_source
-    from .content_tools import normalize_date_text
+    from .editor_baseline import compatible_body, metadata_of, split_source
+    from .content_tools import math_enabled, normalize_date_text
 except ImportError:
-    from editor_baseline import compatible_body, math_policy, metadata_of, split_source
-    from content_tools import normalize_date_text
+    from editor_baseline import compatible_body, metadata_of, split_source
+    from content_tools import math_enabled, normalize_date_text
 
 
 def replace_metadata_field(head: str, key: str, value: object, *, remove: bool = False) -> str:
@@ -58,7 +58,7 @@ def prepare_content(root: Path, destination: Path, baseline: dict, routes: list[
         if metadata.get('draft') is True:
             head = replace_metadata_field(head, 'aliases', None, remove=True)
         elif original.name != '_index.md':
-            rendered = compatible_body(relative, body, math_policy(root, original, metadata), baseline)
+            rendered = compatible_body(relative, body, math_enabled(original, metadata), baseline)
             result['compatible' if rendered != body else 'strict'].append(relative)
             body = rendered
             record = route_map.get(relative)

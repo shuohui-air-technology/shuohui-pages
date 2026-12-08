@@ -1,13 +1,12 @@
-import { createDocument } from './document-state.mjs';
-import { createLivePreview } from './live-preview.mjs';
-import { parsePreviewBlocks } from './preview-parser.mjs';
-import { renderReading } from './reading-preview.mjs';
+import { createDocument, compositionState } from './document-state.mjs';
+import { renderPreviewHTML } from './reading-preview.mjs';
 import { createMathScheduler } from './math-scheduler.mjs';
 import { attachWritingLayout } from './layout-adapter.mjs';
 import { insertMedia } from './media-insertion.mjs';
 import { readPreferences, writePreferences } from './preferences.mjs';
 import { buildOutline } from './outline.mjs';
 import { Text } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { mountSourceFallback } from './source-fallback.mjs';
 
 let runtimeLoader;
@@ -18,15 +17,22 @@ function compatibilityRecords() { return compatibility ??= fetch('/admin/editor/
 
 export function mountEditor({ root, props }) {
   let latest = props, alive = true, version = 0, properties = false, mode = 'live', legacy = null, legacyWarned = false;
+  let previewTimer, renderedSource, renderedLegacyBody;
   const initialSource = String(props.value ?? ''), identity = entryId(props);
   let storage; try { storage = localStorage; } catch { /* Private mode can deny storage. */ }
   let preferences = readPreferences(storage);
   const toolbar = document.createElement('div'); toolbar.className = 'shuohui-writing-toolbar';
-  const host = document.createElement('div'), legacyHost = document.createElement('div'); legacyHost.className = 'shuohui-block'; legacyHost.hidden = true;
+  const workspace = document.createElement('div'); workspace.className = 'shuohui-writing-workspace'; workspace.dataset.mode = mode;
+  const host = document.createElement('div'); host.className = 'shuohui-writing-source';
+  const preview = document.createElement('section'); preview.className = 'shuohui-writing-preview'; preview.setAttribute('aria-label', '文章预览');
+  const previewLabel = document.createElement('div'); previewLabel.className = 'shuohui-preview-label'; previewLabel.textContent = '预览';
+  const previewBody = document.createElement('div'); previewBody.className = 'shuohui-block';
+  preview.append(previewLabel, previewBody);
+  workspace.append(host, preview);
   const status = document.createElement('div'); status.className = 'shuohui-writing-status'; status.setAttribute('role', 'status');
-  root.replaceChildren(toolbar, status, host, legacyHost);
+  root.replaceChildren(toolbar, status, workspace);
   const modeSelect = document.createElement('select'); modeSelect.setAttribute('aria-label', '写作模式');
-  for (const [value, text] of [['live', '实时预览'], ['source', '源码'], ['read', '阅读']]) { const option = document.createElement('option'); option.value = value; option.textContent = text; modeSelect.append(option); }
+  for (const [value, text] of [['live', '写作与预览'], ['source', '源码'], ['read', '阅读']]) { const option = document.createElement('option'); option.value = value; option.textContent = text; modeSelect.append(option); }
   toolbar.append(modeSelect);
   const button = (label, action, container = toolbar) => { const button = document.createElement('button'); button.type = 'button'; button.textContent = label; button.addEventListener('click', action); container.append(button); return button; };
   const getAsset = value => String(latest.getAsset?.(value) ?? value);
@@ -44,16 +50,37 @@ export function mountEditor({ root, props }) {
   function refreshMath() {
     for (const node of observed) if (!node.isConnected) { intersection.unobserve(node); observed.delete(node); visible.delete(node); }
     if (!mathEnabled() || mode === 'source') { scheduler.setVisible([]); return; }
-    for (const node of root.querySelectorAll('[data-math-source]')) {
+    for (const node of previewBody.querySelectorAll('[data-math-source]')) {
       if (!observed.has(node)) { observed.add(node); intersection.observe(node); }
       scheduler.request(node, node.dataset.mathSource, version);
     }
     scheduler.setVisible(visible);
   }
-  const doc = createDocument({ parent: host, value: initialSource, preferences, extensions: createLivePreview({ getBlocks: parsePreviewBlocks, renderBlock: block => renderReading(block.source, { getAsset, references: block.references }).html }), onChange(value) {
-    version++; scheduler.invalidate(version);
+  function renderPreview() {
+    if (mode === 'source') return;
+    const source = doc.getSource();
+    const legacyBody = mode === 'read' && source === initialSource ? legacy?.renderedMarkdown : undefined;
+    if (source !== renderedSource || legacyBody !== renderedLegacyBody) {
+      previewBody.innerHTML = renderPreviewHTML(source, { legacyBody, getAsset });
+      renderedSource = source;
+      renderedLegacyBody = legacyBody;
+    }
+    refreshMath();
+  }
+  function schedulePreview() {
+    clearTimeout(previewTimer);
+    if (mode !== 'source' && !doc.isComposing()) previewTimer = setTimeout(renderPreview, 200);
+  }
+  const doc = createDocument({ parent: host, value: initialSource, preferences, extensions: EditorView.updateListener.of(update => {
+    if (update.docChanged) {
+      scheduler.invalidate(++version);
+      schedulePreview();
+    } else if (update.startState.field(compositionState) !== update.state.field(compositionState)) {
+      schedulePreview();
+    }
+  }), onChange(value) {
     if (legacy && !legacyWarned) { legacyWarned = true; legacy = null; status.textContent = '本篇原有自动排版将不再套用，请检查发布预览'; }
-    latest.onChange(value); refreshMath();
+    latest.onChange(value);
   } });
   doc.setReadonly(props.readonly);
   doc.view.contentDOM.id = props.forID ?? '';
@@ -80,37 +107,59 @@ export function mountEditor({ root, props }) {
   }
   const outline = document.createElement('details'), outlineLabel = document.createElement('summary'), outlineBody = document.createElement('nav');
   outline.className = 'shuohui-writing-outline'; outlineLabel.textContent = '大纲'; outline.append(outlineLabel, outlineBody); toolbar.append(outline);
-  outline.addEventListener('toggle', () => { if (!outline.open) return; outlineBody.replaceChildren(); for (const heading of buildOutline(doc.view.state.doc.toString())) button(heading.label, () => { doc.setMode('live'); mode = 'live'; modeSelect.value = mode; doc.view.dispatch({ selection: { anchor: heading.from }, scrollIntoView: true }); doc.view.focus(); }, outlineBody); });
-  modeSelect.addEventListener('change', () => {
-    if (!doc.setMode(modeSelect.value)) { modeSelect.value = mode; return; }
-    mode = modeSelect.value;
-    host.hidden = mode === 'read' && !!legacy; legacyHost.hidden = !host.hidden;
-    if (host.hidden) legacyHost.innerHTML = renderReading(doc.getSource(), { legacyBody: legacy.renderedMarkdown, getAsset }).html;
-    else legacyHost.replaceChildren();
-    if (mode !== 'read') doc.view.focus(); refreshMath();
+  function changeMode(next) {
+    if (!doc.setMode(next)) return false;
+    clearTimeout(previewTimer);
+    mode = next;
+    modeSelect.value = next;
+    workspace.dataset.mode = next;
+    host.hidden = next === 'read';
+    preview.hidden = next === 'source';
+    previewLabel.hidden = next === 'read';
+    if (next === 'source') refreshMath();
+    else renderPreview();
+    return true;
+  }
+  outline.addEventListener('toggle', () => {
+    if (!outline.open) return;
+    outlineBody.replaceChildren();
+    for (const heading of buildOutline(doc.view.state.doc.toString())) button(heading.label, () => {
+      if (mode === 'read' && !changeMode('live')) return;
+      doc.view.dispatch({ selection: { anchor: heading.from }, scrollIntoView: true });
+      doc.view.focus();
+    }, outlineBody);
   });
+  modeSelect.addEventListener('change', () => { if (!changeMode(modeSelect.value)) modeSelect.value = mode; });
   button('复制阅读文本', async () => {
     if (mode !== 'read') { status.textContent = '请先切换到阅读模式；普通复制保留 Markdown'; return; }
-    try { const target = document.createElement('div'); target.innerHTML = renderReading(doc.getSource(), { legacyBody: legacy?.renderedMarkdown, getAsset }).html; await navigator.clipboard.writeText(target.textContent); status.textContent = '已复制阅读文本'; } catch { status.textContent = '浏览器未允许复制；正文不受影响'; }
+    const source = doc.getSource();
+    const legacyBody = source === initialSource ? legacy?.renderedMarkdown : undefined;
+    try { const target = document.createElement('div'); target.innerHTML = renderPreviewHTML(source, { legacyBody, getAsset }); await navigator.clipboard.writeText(target.textContent); status.textContent = '已复制阅读文本'; } catch { status.textContent = '浏览器未允许复制；正文不受影响'; }
   }, menu);
   const adopt = button('采用外部版本', () => { doc.acceptExternalValue(String(latest.value ?? '')); status.textContent = '已采用外部版本；可撤销'; adopt.hidden = true; }); adopt.hidden = true;
   status.textContent = layout.enabled ? '正文按原样保存；公式预览不影响保存' : '布局适配未启用，保留完整属性表单';
-  const mutation = new MutationObserver(() => refreshMath()); mutation.observe(host, { subtree: true, childList: true }); mutation.observe(legacyHost, { subtree: true, childList: true });
-  refreshMath();
+  renderPreview();
   void Promise.all([compatibilityRecords(), sha256(initialSource), sha256(props.entry?.get('path') ?? '')]).then(([records, hash, id]) => {
     const record = records.entries?.[id];
-    if (alive && doc.getSource() === initialSource && record?.bodyHash === hash && record.mathPolicy?.math === mathEnabled() && record.mathPolicy?.legacyMathDirectory === (props.entry?.get('path')?.startsWith('content/math/') ?? false)) legacy = record;
+    if (alive && doc.getSource() === initialSource && record?.bodyHash === hash && record.mathPolicy?.math === mathEnabled()) {
+      legacy = record;
+      if (mode === 'read') renderPreview();
+    }
   }).catch(() => {});
   return {
     doc,
     update(next) {
+      const wasMathEnabled = mathEnabled();
       latest = next;
       doc.setReadonly(next.readonly);
       if (doc.syncValue(String(next.value ?? '')) === 'conflict') { status.textContent = '检测到外部正文差异，未覆盖当前输入；请确认后采用'; adopt.hidden = false; }
-      if (!mathEnabled()) { version++; scheduler.invalidate(version); } refreshMath();
-      for (const image of root.querySelectorAll('img[data-source-path]')) { const value = getAsset(image.dataset.sourcePath); if (image.getAttribute('src') !== value) image.setAttribute('src', value); }
+      if (mathEnabled() !== wasMathEnabled) {
+        scheduler.invalidate(++version);
+        refreshMath();
+      }
+      for (const image of previewBody.querySelectorAll('img[data-source-path]')) { const value = getAsset(image.dataset.sourcePath); if (image.getAttribute('src') !== value) image.setAttribute('src', value); }
     },
-    destroy() { alive = false; mutation.disconnect(); intersection.disconnect(); scheduler.destroy(); layout.destroy(); doc.destroy(); },
+    destroy() { alive = false; clearTimeout(previewTimer); intersection.disconnect(); scheduler.destroy(); layout.destroy(); doc.destroy(); },
   };
 }
 

@@ -87,6 +87,15 @@ def parse_front_matter(text: str) -> dict[str, object]:
     return parsed
 
 
+def math_enabled(path: Path, metadata: dict) -> bool:
+    if "math" in metadata:
+        return metadata["math"] is True
+    section_index = path.with_name("_index.md")
+    if section_index != path and section_index.is_file():
+        return parse_front_matter(section_index.read_text(encoding="utf-8")).get("math") is True
+    return False
+
+
 def _front_matter_lines(text: str) -> list[str] | None:
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
@@ -561,7 +570,7 @@ def normalize_files(content_dir: Path) -> int:
     for path in iter_markdown_files(content_dir):
         original = path.read_text(encoding="utf-8")
         updated = normalize_date_text(original)
-        if path.parent.name != "math":
+        if not math_enabled(path, parse_front_matter(original)):
             updated = normalize_markdown_structure(updated)
         if updated != original:
             path.write_text(updated, encoding="utf-8")
@@ -572,19 +581,20 @@ def normalize_files(content_dir: Path) -> int:
 def validate_files(content_dir: Path) -> list[str]:
     errors: list[str] = []
     for path in iter_markdown_files(content_dir):
+        source = path.read_text(encoding="utf-8")
         errors.extend(validate_front_matter(path))
-        if path.parent.name != "math":
+        if not math_enabled(path, parse_front_matter(source)):
             errors.extend(
                 f"{path}: markdown: {error}"
-                for error in validate_markdown_structure(path.read_text(encoding="utf-8"))
+                for error in validate_markdown_structure(source)
             )
         errors.extend(
             f"{path}: markdown: {error}"
-            for error in validate_math_structure(path.read_text(encoding="utf-8"))
+            for error in validate_math_structure(source)
         )
         errors.extend(
             f"{path}: markdown: {error}"
-            for error in validate_heading_structure(path.read_text(encoding="utf-8"))
+            for error in validate_heading_structure(source)
         )
         errors.extend(
             f"{path}: {error}"

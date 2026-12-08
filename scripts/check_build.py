@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import posixpath
-import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -13,8 +11,10 @@ from urllib.parse import unquote, urljoin, urlparse
 
 try:
     from scripts.content_tools import parse_front_matter
+    from scripts.sync_sections import load_sections, validate_sections
 except ModuleNotFoundError:  # Direct execution: python3 scripts/check_build.py
     from content_tools import parse_front_matter
+    from sync_sections import load_sections, validate_sections
 
 
 MATHJAX_CONFIG_PATH = "/js/mathjax-config.js"
@@ -22,7 +22,6 @@ MATHJAX_RUNTIME_URL = (
     "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"
 )
 HUGO_INVENTORY_COLUMNS = {"path", "draft", "permalink", "kind", "section"}
-SECTION_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 def _normalize_relative_path(path: str) -> str:
@@ -526,55 +525,14 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _load_sections_registry(path: Path) -> list[dict[str, object]]:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
-        raise ValueError(f"{path}: file not found") from exc
-    except OSError as exc:
-        raise ValueError(f"{path}: {exc}") from exc
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"{path}: invalid JSON: {exc.msg}") from exc
-
-    if not isinstance(payload, dict) or not isinstance(payload.get("sections"), list):
-        raise ValueError(f"{path}: expected an object with a sections list")
-    if not all(isinstance(section, dict) for section in payload["sections"]):
-        raise ValueError(f"{path}: sections must contain objects")
-
-    sections: list[dict[str, object]] = []
-    seen_slugs: set[str] = set()
-    for index, raw_section in enumerate(payload["sections"]):
-        section = dict(raw_section)
-        name = section.get("name")
-        if not isinstance(name, str) or not name.strip():
-            raise ValueError(
-                f"{path}: sections[{index}].name: required non-empty string"
-            )
-        slug = section.get("slug")
-        if not isinstance(slug, str) or not SECTION_SLUG_RE.fullmatch(slug):
-            raise ValueError(
-                f"{path}: sections[{index}].slug: invalid value {slug!r}"
-            )
-        if slug == "admin":
-            raise ValueError(
-                f"{path}: sections[{index}].slug: reserved value 'admin'"
-            )
-        if slug in seen_slugs:
-            raise ValueError(
-                f"{path}: sections[{index}].slug: duplicate value {slug!r}"
-            )
-        seen_slugs.add(slug)
-        sections.append(section)
-    return sections
-
-
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     sections = None
     if args.sections is not None:
         try:
-            sections = _load_sections_registry(args.sections)
-        except ValueError as error:
+            sections = load_sections(args.sections)
+            validate_sections(sections)
+        except (OSError, ValueError) as error:
             print(f"failed to read sections registry: {error}", file=sys.stderr)
             return 2
     if args.content is not None and sections is None:

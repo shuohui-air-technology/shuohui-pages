@@ -131,3 +131,39 @@ class ArticleRoutesTests(unittest.TestCase):
         self.commit()
         with self.assertRaisesRegex(ValueError, 'rename|identity'):
             self.collect()
+
+    def test_committed_deletion_removes_the_page_and_its_historical_aliases(self):
+        self.write('b', 'aliases: [/also-retired/]\n')
+        self.commit()
+        self.path.unlink()
+        self.commit()
+
+        active = self.path.with_name('新文章.md')
+        active.write_text('---\ntitle: active\nslug: active\ndraft: false\n---\nbody\n')
+        self.commit()
+
+        records = self.collect()
+        self.assertEqual([record['canonical'] for record in records], ['/acgn/active/'])
+        self.assertEqual(records[0]['aliases'], [])
+        self.assertEqual([entry['canonical'] for entry in routes.public_route_manifest(records, 'rev')['entries']], ['/acgn/active/'])
+
+    def test_uncommitted_deletion_of_a_non_baseline_article_is_reported(self):
+        later = self.path.with_name('新版笔记.md')
+        later.write_text('---\ntitle: later\ndraft: false\n---\nbody\n')
+        self.commit()
+        self.git('rm', '--', str(later))
+
+        with self.assertRaisesRegex(ValueError, '新版笔记[.]md'):
+            self.collect()
+
+    def test_git_path_quoting_setting_does_not_affect_unicode_history(self):
+        self.git('config', 'core.quotepath', 'true')
+        self.path = self.path.with_name('数学 笔记.md')
+        self.write('unicode-a')
+        self.commit()
+        self.write('unicode-b')
+        self.commit()
+
+        record = next(record for record in self.collect() if record['canonical'] == '/acgn/unicode-b/')
+        self.assertEqual(record['sourcePath'], 'content/acgn/数学 笔记.md')
+        self.assertEqual(record['aliases'], ['/acgn/unicode-a/'])

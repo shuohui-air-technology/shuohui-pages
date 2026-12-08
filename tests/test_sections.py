@@ -24,6 +24,36 @@ VALID_REGISTRY = {
 
 
 class SectionRegistryTests(unittest.TestCase):
+    def test_sync_uses_hugo_base_url_for_every_collection(self):
+        import yaml
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._write_content_layout(root, [])
+            self._write_registry(root, {"sections": [
+                {"name": "新板块", "slug": "new-notes", "weight": 15, "math": True},
+            ]})
+            self._write_admin_template(root)
+            (root / "hugo.toml").write_text('baseURL = "https://notes.example.invalid/"\n')
+            sync_sections(root)
+            config = yaml.safe_load((root / "static/admin/config.yml").read_text())
+            collection = next(item for item in config["collections"] if item["name"] == "new-notes")
+            fields = {field["name"]: field for field in collection["fields"]}
+            self.assertEqual(fields["slug"]["base_url"], "https://notes.example.invalid/")
+            self.assertIs(fields["math"]["default"], True)
+            self.assertIn("math: true", (root / "content/new-notes/_index.md").read_text())
+
+    def test_missing_site_url_fails_before_generating_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._write_content_layout(root, [])
+            self._write_registry(root, VALID_REGISTRY)
+            self._write_admin_template(root)
+            (root / "hugo.toml").write_text('title = "No domain"\n')
+            with self.assertRaisesRegex(ValueError, "baseURL"):
+                sync_sections(root)
+            self.assertFalse((root / "content/math").exists())
+            self.assertFalse((root / "static/admin/config.yml").exists())
+
     def test_sync_script_cli_generates_admin_config(self):
         repository_root = Path(__file__).resolve().parents[1]
 
@@ -230,7 +260,7 @@ class SectionRegistryTests(unittest.TestCase):
             "## ARTICLE_COLLECTIONS ##\n"
         )
 
-        generated_config = render_admin_config(VALID_REGISTRY["sections"], template)
+        generated_config = render_admin_config(VALID_REGISTRY["sections"], template, "https://notes.example.invalid/")
 
         self.assertIn('label: "随笔"', generated_config)
         self.assertIn('folder: "content/acgn"', generated_config)
@@ -249,7 +279,7 @@ class SectionRegistryTests(unittest.TestCase):
     def test_new_article_collection_uses_lossless_editor_and_top_level_snapshot(self):
         import yaml
         config = yaml.safe_load(sync_sections_module.render_admin_config(
-            [{"name": "旅行", "slug": "travel", "weight": 1, "math": False}], "collections:\n## ARTICLE_COLLECTIONS ##\n"))
+            [{"name": "旅行", "slug": "travel", "weight": 1, "math": False}], "collections:\n## ARTICLE_COLLECTIONS ##\n", "https://notes.example.invalid/"))
         section = config["collections"][0]
         self.assertEqual(section["format"], "shuohui-markdown-lossless")
         fields = {field["name"]: field for field in section["fields"]}
@@ -435,6 +465,7 @@ class SectionRegistryTests(unittest.TestCase):
         self.assertIn("uses: actions/deploy-pages@v5", workflow)
 
     def _write_content_layout(self, repo_root: Path, section_slugs: list[str]) -> None:
+        (repo_root / "hugo.toml").write_text('baseURL = "https://notes.example.invalid/"\n')
         content_root = repo_root / "content"
         content_root.mkdir()
         (content_root / "_index.md").write_text("---\ntitle: Home\n---\n", encoding="utf-8")

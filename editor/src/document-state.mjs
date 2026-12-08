@@ -5,21 +5,21 @@ import { markdownLanguage } from '@codemirror/lang-markdown';
 import { LanguageSupport } from '@codemirror/language';
 import { createAssistance } from './input-assistance.mjs';
 
-export const modeEffect = StateEffect.define();
+const modeEffect = StateEffect.define();
 export const compositionEffect = StateEffect.define();
-export const modeState = StateField.define({ create: () => 'live', update: (value, tr) => tr.effects.find(effect => effect.is(modeEffect))?.value ?? value });
+const modeState = StateField.define({ create: () => 'live', update: (value, tr) => tr.effects.find(effect => effect.is(modeEffect))?.value ?? value });
 export const compositionState = StateField.define({ create: () => false, update: (value, tr) => tr.effects.find(effect => effect.is(compositionEffect))?.value ?? value });
 const externalChange = Annotation.define();
 
 export function createDocument({ parent, value, onChange, preferences, extensions = [] }) {
   const source = String(value ?? '');
-  const mode = new Compartment(), assistance = new Compartment(), preview = new Compartment(), eol = new Compartment();
+  const mode = new Compartment(), assistance = new Compartment(), eol = new Compartment();
   let dirty = false, destroyed = false, restoreFocus = false, permissionReadOnly = false;
   const modeExtensions = read => [EditorState.readOnly.of(read || permissionReadOnly), EditorView.editable.of(!read && !permissionReadOnly)];
   const view = new EditorView({ parent, state: EditorState.create({ doc: source, extensions: [
     eol.of(source.includes('\r\n') ? EditorState.lineSeparator.of('\r\n') : []),
     history(), new LanguageSupport(markdownLanguage), EditorView.lineWrapping,
-    modeState, compositionState, mode.of([]), assistance.of(createAssistance(preferences)), preview.of(extensions),
+    modeState, compositionState, mode.of([]), assistance.of(createAssistance(preferences)), extensions,
     keymap.of([...defaultKeymap, ...historyKeymap]),
     EditorView.domEventHandlers({
       compositionstart: () => { view.dispatch({ effects: compositionEffect.of(true) }); },
@@ -62,7 +62,6 @@ export function createDocument({ parent, value, onChange, preferences, extension
       view.dispatch({ effects: mode.reconfigure(modeExtensions(view.state.field(modeState) === 'read')) });
     },
     setPreferences: next => view.dispatch({ effects: assistance.reconfigure(createAssistance(next)) }),
-    setPreview: next => view.dispatch({ effects: preview.reconfigure(next) }),
     destroy() { destroyed = true; view.destroy(); },
   };
 }

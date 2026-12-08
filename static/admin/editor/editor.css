@@ -10,6 +10,7 @@
   max-width: 860px;
   min-width: 0;
   margin: auto;
+  container: shuohui-writing / inline-size;
 }
 .shuohui-writing-toolbar { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; position: sticky; top: 0; background: var(--writing-surface); z-index: 2; padding: .65rem 0; border-bottom: 1px solid var(--writing-line); font-size: 14px; line-height: 1.5; }
 .shuohui-writing button, .shuohui-writing select, .shuohui-writing-toolbar summary { box-sizing: border-box; font: inherit; color: inherit; padding: .4rem .7rem; min-height: 34px; border: 1px solid transparent; border-radius: 7px; background: transparent; cursor: pointer; }
@@ -20,10 +21,37 @@
 .shuohui-writing button:disabled { cursor: default; opacity: .55; }
 .shuohui-writing .cm-editor { min-height: 55vh; border: 0; background: transparent; }
 .shuohui-writing .cm-content { padding: 22px 4px 100px; font-family: inherit; caret-color: var(--writing-focus); }
+/* The CMS shell disables text selection on its own chrome. */
+.shuohui-writing :is(.cm-content, .shuohui-writing-preview, textarea) { -webkit-user-select: text; user-select: text; }
 .shuohui-writing .cm-scroller { font-family: inherit; }
 .shuohui-writing .cm-focused { outline: none; }
 /* A local keyboard-focus marker, not a decorative frame around the article. */
 .shuohui-writing .cm-content:focus-visible { outline: none; box-shadow: inset 2px 0 var(--writing-focus); }
+.shuohui-writing-workspace[data-mode="live"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+.shuohui-writing-source, .shuohui-writing-preview { min-width: 0; }
+.shuohui-writing-workspace[data-mode="live"] .shuohui-writing-preview {
+  padding-block-start: .75rem;
+  border-block-start: 1px solid var(--writing-line);
+}
+.shuohui-preview-label { font-size: 13px; color: var(--writing-muted); }
+@container shuohui-writing (min-width: 680px) {
+  .shuohui-writing-workspace[data-mode="live"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shuohui-writing-workspace[data-mode="live"] .shuohui-writing-preview {
+    position: sticky;
+    top: 4rem;
+    max-block-size: 72vh;
+    overflow: auto;
+    padding: 0 0 0 1rem;
+    padding-inline: 1rem 0;
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--writing-line);
+  }
+}
 .shuohui-block { line-height: 1.8; overflow-wrap: anywhere; max-width: 100%; white-space: normal; }
 .shuohui-block h1, .shuohui-block h2, .shuohui-block h3 { line-height: 1.35; letter-spacing: -.015em; margin: 1.2em 0 .5em; }
 .shuohui-block h1 { font-size: 1.8em; }

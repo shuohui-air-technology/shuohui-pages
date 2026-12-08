@@ -42,6 +42,7 @@ for (const [theme, width] of [['light', 1440], ['dark', 1440], ['light', 390]]) 
     for (const mode of ['source', 'read', 'live']) await page.getByRole('combobox', { name: '写作模式' }).selectOption(mode);
     for (let i = 0; i < 2; i++) await page.getByRole('button', { name: '文章属性', exact: true }).click();
     expect(await page.evaluate(() => layoutControls.every((node, i) => node.isConnected && node.parentNode === layoutParents[i]))).toBe(true);
+    await date.scrollIntoViewIfNeeded();
     await expect(date).toBeInViewport();
     await expect(draft).toBeInViewport();
     // This is the CMS's switch and datetime input, not an editor-side metadata copy.
@@ -65,6 +66,8 @@ for (const [theme, width] of [['light', 1440], ['dark', 1440], ['light', 390]]) 
     expect(await page.locator('.cm-scroller').evaluate(node => getComputedStyle(node).fontFamily)).not.toContain('monospace');
     const prose = page.locator('.shuohui-block p').filter({ hasText: '第一行' });
     expect(await prose.evaluate(node => getComputedStyle(node).whiteSpace)).toBe('normal');
+    const columns = await page.locator('.shuohui-writing-workspace').evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length);
+    expect(columns).toBe(width === 390 ? 1 : 2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('writing.png') });
     await save.click();

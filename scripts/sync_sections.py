@@ -6,6 +6,7 @@ import re
 import sys
 import tomllib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -37,7 +38,7 @@ def load_sections(path: Path) -> list[dict[str, object]]:
 
 def validate_sections(
     sections: list[dict[str, object]],
-    content_root: Path,
+    content_root: Path | None = None,
     *,
     allow_missing_registered_dirs: bool = False,
 ) -> None:
@@ -73,9 +74,11 @@ def validate_sections(
         if not isinstance(math, bool):
             raise ValueError(f"{location}: math: expected boolean for {slug}")
 
+    if content_root is None:
+        return
     expected_dirs = seen_slugs
     actual_dirs = {
-        path.name for path in content_root.iterdir() if path.is_dir() and path.name != "_index.md"
+        path.name for path in content_root.iterdir() if path.is_dir()
     }
 
     unregistered_dirs = sorted(actual_dirs - expected_dirs)
@@ -109,7 +112,7 @@ def render_section_index(section: dict[str, object]) -> str:
     )
 
 
-def render_admin_config(sections: list[dict[str, object]], template: str, base_url: str = 'https://shuohui.uk/') -> str:
+def render_admin_config(sections: list[dict[str, object]], template: str, base_url: str) -> str:
     if ARTICLE_COLLECTIONS_MARKER not in template:
         raise ValueError("admin config template is missing the article-collection marker")
 
@@ -123,6 +126,10 @@ def sync_sections(repo_root: Path) -> None:
     content_root = repo_root / "content"
     validate_sections(sections, content_root, allow_missing_registered_dirs=True)
 
+    template_path = repo_root / "static" / "admin" / "config.template.yml"
+    template = template_path.read_text(encoding="utf-8")
+    rendered_config = render_admin_config(sections, template, _base_url(repo_root))
+
     for section in sections:
         slug = _require_string(section, "slug")
         section_root = content_root / slug
@@ -132,9 +139,6 @@ def sync_sections(repo_root: Path) -> None:
             encoding="utf-8",
         )
 
-    template_path = repo_root / "static" / "admin" / "config.template.yml"
-    template = template_path.read_text(encoding="utf-8")
-    rendered_config = render_admin_config(sections, template, _base_url(repo_root))
     (repo_root / "static" / "admin" / "config.yml").write_text(
         rendered_config,
         encoding="utf-8",
@@ -203,7 +207,13 @@ def _yaml_quote(value: str) -> str:
 
 def _base_url(root: Path) -> str:
     config = root / 'hugo.toml'
-    return tomllib.loads(config.read_text()).get('baseURL', 'https://shuohui.uk/') if config.exists() else 'https://shuohui.uk/'
+    base_url = tomllib.loads(config.read_text(encoding="utf-8")).get("baseURL")
+    if not isinstance(base_url, str):
+        raise ValueError(f"{config}: baseURL is required")
+    url = urlsplit(base_url)
+    if url.scheme not in {"https", "http"} or not url.hostname or url.username is not None or url.query or url.fragment:
+        raise ValueError(f"{config}: baseURL must be an absolute HTTP(S) URL")
+    return base_url
 
 
 def _render_article_collection(section: dict[str, object], base_url: str) -> str:
@@ -285,7 +295,11 @@ def main(argv: list[str] | None = None) -> int:
             print(error, file=sys.stderr)
         return 1 if errors else 0
 
-    sync_sections(args.repo_root)
+    try:
+        sync_sections(args.repo_root)
+    except (OSError, ValueError) as error:
+        print(f"Section generation failed: {error}", file=sys.stderr)
+        return 1
     return 0
 
 
